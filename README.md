@@ -39,9 +39,17 @@ track — [`codex`](https://github.com/openai/codex) and/or
 [Claude Code](https://claude.com/claude-code), signed in. A provider you don't
 have simply doesn't appear. You can also hide either provider in Settings.
 
-> **First launch is blocked by Gatekeeper.** These builds are ad-hoc signed,
-> not signed with an Apple Developer ID. Right-click the app and choose
-> **Open**, or run `xattr -cr /Applications/QuotaBar.app`. Once.
+> **First launch:** Release builds are ad-hoc signed and not notarized by
+> Apple. If macOS says it cannot verify the developer, use the steps below only
+> if you downloaded the app from the official QuotaBar release linked above
+> and trust the download.
+>
+> 1. Try opening `QuotaBar.app` from **Applications**, then dismiss the alert.
+> 2. Open **System Settings → Privacy & Security**, scroll to **Security**,
+>    and click **Open Anyway** next to the QuotaBar warning.
+> 3. Confirm when macOS asks. See [Apple's first-launch guidance](https://support.apple.com/en-us/102445).
+>
+> Do not override a warning that the app is damaged or will harm your Mac.
 
 ## Reading the indicators
 
