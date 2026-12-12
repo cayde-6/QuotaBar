@@ -1,7 +1,7 @@
 import Foundation
 
 /// Snapshot of quota data for one provider, as returned by a successful fetch.
-struct ProviderQuota: Sendable, Equatable {
+struct ProviderQuota: Sendable, Equatable, Codable {
     let shortWindow: QuotaWindow?
     let weeklyWindow: QuotaWindow?
     /// Plans that meter spend rather than time (Codex `business`) report no rolling

@@ -11,7 +11,8 @@ enum ClaudeUsageResponse {
         let weeklyWindow = parseWindow(object["seven_day"])
 
         guard shortWindow != nil || weeklyWindow != nil else {
-            throw QuotaError.malformedResponse
+            // Valid JSON without either window: the endpoint changed shape.
+            throw QuotaError.unsupportedResponse
         }
 
         return ProviderQuota(shortWindow: shortWindow, weeklyWindow: weeklyWindow, planWindow: nil, fetchedAt: Date())

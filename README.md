@@ -74,8 +74,11 @@ appearance — so only the numbers carry meaning. Three other states:
   allowance and its reset date in their place.
 - **`!` next to the icon** — the last refresh failed, or the data on screen is
   at least one selected refresh interval old. The last known-good numbers stay
-  visible; open the popover to see what went wrong. The reason is kept to a line
-  or two so it can't push the numbers off the card — hover it to read one that got cut off.
+  visible, across restarts too; open the popover to see what went wrong. The
+  reason is kept to a line or two so it can't push the numbers off the card —
+  hover it to read one that got cut off. *"Usage format changed"* means Codex or
+  Anthropic changed the data QuotaBar reads; neither source is a published API,
+  so check for a QuotaBar update.
 - **No icon at all** — that provider isn't set up on this machine, so it drops
   out of the menu bar and the popover entirely instead of sitting there
   permanently marked `!` over nothing.
@@ -164,9 +167,9 @@ returns on the next refresh; nothing needs restarting.
 
 If Anthropic rate-limits the Claude usage check, QuotaBar shows a warning and
 pauses automatic Claude requests for at least 15 minutes (or longer if the
-server asks). A manual Refresh can retry sooner. QuotaBar keeps any Claude
-numbers fetched earlier in the current session; after a restart, it shows no
-Claude percentage until the usage check succeeds again.
+server asks). A manual Refresh can retry sooner. QuotaBar keeps the last
+Claude numbers it fetched, including across restarts, marked `!` once they
+are older than the refresh interval.
 
 If no provider is visible, the menu bar shows a single gauge glyph rather than
 collapsing to an empty item, so Settings — and `Quit` — stays reachable.

@@ -20,6 +20,8 @@
 		4FD3132B52494E6A8A08313C /* ProviderSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5053E1462374C23AA929CA0 /* ProviderSelection.swift */; };
 		1066198343FF41C1A6A9D8E5 /* QuotaProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B32B25F6689044E1A00817EA /* QuotaProvider.swift */; };
 		021FFF95034C40C5B8B3A397 /* ProviderState.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB4E0E5B95E49CAB1627552 /* ProviderState.swift */; };
+		A1C0FFEE00000000000000A2 /* QuotaCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0FFEE00000000000000B2 /* QuotaCache.swift */; };
+		A1C0FFEE00000000000000A1 /* ClaudeUsageResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0FFEE00000000000000B1 /* ClaudeUsageResponse.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +40,8 @@
 		D5053E1462374C23AA929CA0 /* ProviderSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaBar/Models/ProviderSelection.swift; sourceTree = "<group>"; };
 		B32B25F6689044E1A00817EA /* QuotaProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaBar/Models/QuotaProvider.swift; sourceTree = "<group>"; };
 		ECB4E0E5B95E49CAB1627552 /* ProviderState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaBar/Models/ProviderState.swift; sourceTree = "<group>"; };
+		A1C0FFEE00000000000000B2 /* QuotaCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaBar/Services/QuotaCache.swift; sourceTree = "<group>"; };
+		A1C0FFEE00000000000000B1 /* ClaudeUsageResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaBar/Providers/Claude/ClaudeUsageResponse.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -111,6 +115,8 @@
 				D5053E1462374C23AA929CA0 /* ProviderSelection.swift */,
 				B32B25F6689044E1A00817EA /* QuotaProvider.swift */,
 				ECB4E0E5B95E49CAB1627552 /* ProviderState.swift */,
+				A1C0FFEE00000000000000B2 /* QuotaCache.swift */,
+				A1C0FFEE00000000000000B1 /* ClaudeUsageResponse.swift */,
 				CE1539AA282C4239A8820112 /* RefreshScheduler.swift */,
 			);
 			sourceTree = "<group>";
@@ -237,6 +243,8 @@
 				1066198343FF41C1A6A9D8E5 /* QuotaProvider.swift in Sources */,
 				021FFF95034C40C5B8B3A397 /* ProviderState.swift in Sources */,
 				CE1539AA282C4239A8820111 /* RefreshScheduler.swift in Sources */,
+				A1C0FFEE00000000000000A2 /* QuotaCache.swift in Sources */,
+				A1C0FFEE00000000000000A1 /* ClaudeUsageResponse.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
