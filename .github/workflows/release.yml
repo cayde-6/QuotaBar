@@ -1,14 +1,8 @@
 name: Release
 
+# Releases are cut on purpose, not on every merge: Actions → Release → Run workflow.
+# Several merged PRs ship together as one version with one set of notes.
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - '.gitignore'
-      - '.github/**'
   workflow_dispatch:
 
 permissions:
@@ -48,19 +42,6 @@ jobs:
           echo "next_version=${next_version}" >> "$GITHUB_OUTPUT"
           echo "next_tag=v${next_version}" >> "$GITHUB_OUTPUT"
 
-      - name: Write changelog
-        env:
-          LAST_TAG: ${{ steps.version.outputs.last_tag }}
-        run: |
-          if [ -z "$LAST_TAG" ]; then
-            git log --pretty=format:"- %s" > CHANGELOG.txt
-          else
-            git log "${LAST_TAG}..HEAD" --pretty=format:"- %s" > CHANGELOG.txt
-          fi
-          if [ ! -s CHANGELOG.txt ]; then
-            echo "- No changes recorded" > CHANGELOG.txt
-          fi
-
       - name: Set app version
         env:
           NEXT_VERSION: ${{ steps.version.outputs.next_version }}
@@ -87,17 +68,33 @@ jobs:
             --hide-extension "QuotaBar.app" \
             --app-drop-link 480 170 \
             "build/Build/Products/Release/QuotaBar-${NEXT_TAG}.dmg" \
-            "build/Build/Products/Release/QuotaBar.app" || true
+            "build/Build/Products/Release/QuotaBar.app" || status=$?
 
-          test -f "build/Build/Products/Release/QuotaBar-${NEXT_TAG}.dmg"
+          # create-dmg can exit non-zero on a headless runner when only the Finder
+          # window cosmetics fail. Say so in the log instead of hiding it, and gate
+          # the release on the image itself being present and intact.
+          if [ "${status:-0}" -ne 0 ]; then
+            echo "::warning::create-dmg exited with status ${status}; verifying the image before continuing"
+          fi
+          dmg="build/Build/Products/Release/QuotaBar-${NEXT_TAG}.dmg"
+          test -f "$dmg"
+          hdiutil verify "$dmg"
 
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEXT_TAG: ${{ steps.version.outputs.next_tag }}
+          LAST_TAG: ${{ steps.version.outputs.last_tag }}
         run: |
+          # Notes list the merged PRs since the previous release, each linked,
+          # rather than raw commit subjects.
+          notes_args=(--generate-notes)
+          if [ -n "$LAST_TAG" ]; then
+            notes_args+=(--notes-start-tag "$LAST_TAG")
+          fi
+
           gh release create "$NEXT_TAG" \
             "build/Build/Products/Release/QuotaBar-${NEXT_TAG}.dmg" \
             --title "$NEXT_TAG" \
             --target "${{ github.sha }}" \
-            --notes-file CHANGELOG.txt
+            "${notes_args[@]}"
