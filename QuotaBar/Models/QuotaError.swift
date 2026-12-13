@@ -1,6 +1,9 @@
 enum QuotaError: Error, Sendable, Equatable {
     case cliNotFound          // CLI not installed / not found in PATH
     case notAuthenticated     // no credentials / not signed in
+    // Credentials exist but hold no Claude sign-in (e.g. only MCP server tokens). Unlike
+    // .notAuthenticated this keeps the provider visible, with a hint to sign in again.
+    case signInNeeded
     case tokenExpired         // access token expired — waiting for the CLI to refresh it itself
     case unauthorized         // 401/403 from the backend
     case rateLimited          // usage lookup was throttled; automatic retries back off
@@ -23,6 +26,7 @@ enum QuotaError: Error, Sendable, Equatable {
         switch self {
         case .cliNotFound: return "Codex CLI not found"
         case .notAuthenticated: return "Not signed in"
+        case .signInNeeded: return "Claude Code sign-in not found — run claude, then /login"
         case .tokenExpired: return "Token expired — waiting for CLI refresh"
         case .unauthorized: return "Access denied"
         case .rateLimited: return "Usage check rate limited — retrying later"

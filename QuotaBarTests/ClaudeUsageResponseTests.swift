@@ -72,3 +72,14 @@ struct ClaudeUsageResponseTests {
         }
     }
 }
+
+extension ClaudeUsageResponseTests {
+    @Test("seven_day_oauth_apps stands in when seven_day is absent")
+    func oauthAppsWeeklyFallback() throws {
+        let body = #"{"five_hour": null, "seven_day": null, "seven_day_oauth_apps": {"utilization": 40, "resets_at": null}}"#
+        let quota = try ClaudeUsageResponse.parseUsage(Data(body.utf8))
+
+        #expect(quota.shortWindow == nil)
+        #expect(quota.weeklyWindow?.remainingPercentage == 60)
+    }
+}
