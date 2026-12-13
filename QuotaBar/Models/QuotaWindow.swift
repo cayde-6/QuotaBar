@@ -1,7 +1,7 @@
 import Foundation
 
 /// A single rate-limit window (e.g. "5 hour" or "weekly") for a provider.
-struct QuotaWindow: Sendable, Equatable {
+struct QuotaWindow: Sendable, Equatable, Codable {
     /// 0...100
     let remainingPercentage: Double
     let resetsAt: Date?

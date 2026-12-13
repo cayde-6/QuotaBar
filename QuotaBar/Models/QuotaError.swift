@@ -5,7 +5,11 @@ enum QuotaError: Error, Sendable, Equatable {
     case unauthorized         // 401/403 from the backend
     case rateLimited          // usage lookup was throttled; automatic retries back off
     case network(String)      // network error / timeout, short description
-    case malformedResponse    // response shape changed / missing expected fields
+    case malformedResponse    // body isn't parseable at all (not JSON, truncated, ...)
+    // The body parsed, but none of the fields QuotaBar reads are there. Both providers'
+    // usage data come from interfaces that aren't a published contract, so this is what a
+    // format change on their side looks like — say so, instead of a generic parse error.
+    case unsupportedResponse
     case keychainDenied       // user was prompted and explicitly declined Keychain access
     case keychainAccessNeeded // Keychain needs to prompt but interaction wasn't allowed (background refresh)
     case timedOut             // QuotaStore gave up waiting; the call may still be running
@@ -24,6 +28,7 @@ enum QuotaError: Error, Sendable, Equatable {
         case .rateLimited: return "Usage check rate limited — retrying later"
         case .network(let reason): return "Network: \(reason)"
         case .malformedResponse: return "Unexpected response format"
+        case .unsupportedResponse: return "Usage format changed — check for a QuotaBar update"
         case .keychainDenied: return "Keychain access denied"
         case .keychainAccessNeeded: return "Keychain access needed — click Refresh"
         case .timedOut: return "Timed out — still waiting"

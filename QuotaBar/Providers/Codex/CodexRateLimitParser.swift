@@ -115,7 +115,8 @@ enum CodexRateLimitParser {
 
     static func parseRateLimits(_ result: [String: Any]) throws -> ProviderQuota {
         guard let rateLimits = extractRateLimits(result) else {
-            throw QuotaError.malformedResponse
+            // The RPC answered, but without any rate-limit object we know how to read.
+            throw QuotaError.unsupportedResponse
         }
 
         let primaryDict = rateLimits["primary"] as? [String: Any]

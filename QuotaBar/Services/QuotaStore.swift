@@ -80,23 +80,23 @@ final class QuotaStore {
     /// A plain closure is simpler here than observation-tracking machinery for a single observer.
     var onUpdate: (() -> Void)?
 
-    /// A newer release than the one running, if the periodic GitHub check found one.
-    var availableUpdate: (version: String, releaseURL: URL)? { updateChecker.availableUpdate }
+    /// Sparkle-backed updates: background checks plus the Settings button.
+    let updater = AppUpdater()
 
     private let codexRefresher = ProviderRefresher(provider: CodexQuotaProvider())
     private let claudeRefresher = ProviderRefresher(provider: ClaudeQuotaProvider())
     private let refreshScheduler = RefreshScheduler()
-    private let updateChecker = UpdateChecker()
 
     init() {
-        codexRefresher.onEvent = { [weak self] event in self?.apply(event, to: \.codex) }
-        claudeRefresher.onEvent = { [weak self] event in self?.apply(event, to: \.claude) }
+        codex = Self.restoredState(for: .codex)
+        claude = Self.restoredState(for: .claude)
+        codexRefresher.onEvent = { [weak self] event in self?.apply(event, for: .codex, to: \.codex) }
+        claudeRefresher.onEvent = { [weak self] event in self?.apply(event, for: .claude, to: \.claude) }
         refreshScheduler.onTick = { [weak self] userInitiated in self?.refresh(userInitiated: userInitiated) }
         refreshScheduler.mostRecentAttempt = { [weak self] in self?.mostRecentAttempt }
         refreshScheduler.onFreshnessCheck = { [weak self] date in
             self?.updateFreshness(at: date)
         }
-        updateChecker.startPolling()
     }
 
     func start() {
@@ -127,15 +127,35 @@ final class QuotaStore {
         provider == .codex ? codexRefresher : claudeRefresher
     }
 
-    private func apply(_ event: ProviderRefreshEvent, to state: ReferenceWritableKeyPath<QuotaStore, ProviderState>) {
+    /// The last snapshot a previous launch saved, if any. It carries its original
+    /// `fetchedAt`, so the freshness check marks it stale exactly as it would have been.
+    private static func restoredState(for provider: QuotaProvider) -> ProviderState {
+        var state = ProviderState()
+        state.quota = QuotaCache.load(provider, from: .standard)
+        state.quotaIsRestored = state.quota != nil
+        return state
+    }
+
+    private func apply(
+        _ event: ProviderRefreshEvent,
+        for provider: QuotaProvider,
+        to state: ReferenceWritableKeyPath<QuotaStore, ProviderState>
+    ) {
         switch event {
         case .started:
             self[keyPath: state].lastAttempt = Date()
         case .finished(.success(let quota)):
             self[keyPath: state].quota = quota
+            self[keyPath: state].quotaIsRestored = false
             self[keyPath: state].lastError = nil
+            QuotaCache.save(quota, for: provider, to: .standard)
         case .finished(.failure(let error)):
             self[keyPath: state].lastError = error
+            // A provider that has since been uninstalled or signed out for good must not
+            // be kept alive on the next launch by an old snapshot.
+            if self[keyPath: state].quotaIsRestored, provider.indicatesMissingSetup(error) {
+                QuotaCache.save(nil, for: provider, to: .standard)
+            }
         case .timedOut:
             self[keyPath: state].lastError = .timedOut
         }

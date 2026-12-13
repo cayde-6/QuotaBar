@@ -34,6 +34,18 @@ in, never refreshes a token, never writes a credential anywhere.
 **[Download the latest `.dmg`](https://github.com/cayde-6/QuotaBar/releases/latest)**, mount it,
 and drag `QuotaBar.app` onto the `Applications` alias next to it.
 
+Or with Homebrew, using this repository as a tap:
+
+```sh
+brew tap cayde-6/quotabar https://github.com/cayde-6/QuotaBar
+brew install --cask quotabar
+```
+
+Once installed, QuotaBar updates itself: it checks for a new release in the
+background and offers to install it (Settings → `Check for Updates…` does it
+on demand). Updates are verified with an EdDSA signature before they're
+installed.
+
 Requires **macOS 14 (Sonoma) or later**, plus whichever CLIs you want to
 track — [`codex`](https://github.com/openai/codex) and/or
 [Claude Code](https://claude.com/claude-code), signed in. A provider you don't
@@ -74,8 +86,11 @@ appearance — so only the numbers carry meaning. Three other states:
   allowance and its reset date in their place.
 - **`!` next to the icon** — the last refresh failed, or the data on screen is
   at least one selected refresh interval old. The last known-good numbers stay
-  visible; open the popover to see what went wrong. The reason is kept to a line
-  or two so it can't push the numbers off the card — hover it to read one that got cut off.
+  visible, across restarts too; open the popover to see what went wrong. The
+  reason is kept to a line or two so it can't push the numbers off the card —
+  hover it to read one that got cut off. *"Usage format changed"* means Codex or
+  Anthropic changed the data QuotaBar reads; neither source is a published API,
+  so check for a QuotaBar update.
 - **No icon at all** — that provider isn't set up on this machine, so it drops
   out of the menu bar and the popover entirely instead of sitting there
   permanently marked `!` over nothing.
@@ -145,7 +160,7 @@ says, so Settings — and `Quit` — never becomes unreachable.
 There is no Dock icon and no menu bar menu, so Settings opens from the gear in
 whichever readout you have: the menu bar item's popover, or the widget's card.
 It holds the provider switches, surface choice, refresh interval,
-`Launch at Login`, the new-version notice, and `Quit`. Escape or ⌘W closes it.
+`Launch at Login`, update checks, and `Quit`. Escape or ⌘W closes it.
 
 <details>
 <summary><b>When exactly a provider is hidden</b></summary>
@@ -164,9 +179,9 @@ returns on the next refresh; nothing needs restarting.
 
 If Anthropic rate-limits the Claude usage check, QuotaBar shows a warning and
 pauses automatic Claude requests for at least 15 minutes (or longer if the
-server asks). A manual Refresh can retry sooner. QuotaBar keeps any Claude
-numbers fetched earlier in the current session; after a restart, it shows no
-Claude percentage until the usage check succeeds again.
+server asks). A manual Refresh can retry sooner. QuotaBar keeps the last
+Claude numbers it fetched, including across restarts, marked `!` once they
+are older than the refresh interval.
 
 If no provider is visible, the menu bar shows a single gauge glyph rather than
 collapsing to an empty item, so Settings — and `Quit` — stays reachable.
@@ -212,6 +227,34 @@ anywhere, never logs tokens or credential file contents, and never performs a
 login or token-refresh flow of its own. If Claude's access token has expired,
 QuotaBar reports that and waits — only Claude Code itself is allowed to refresh
 it.
+
+</details>
+
+<details>
+<summary><b>Releasing</b></summary>
+
+Releases run from **Actions → Release → Run workflow**. The workflow builds, tests,
+packages the DMG, signs it for Sparkle and publishes `appcast.xml`, the versioned
+DMG and a fixed-name `QuotaBar.dmg` (for the Homebrew cask) to a new GitHub release.
+
+The public half of the signing key is already in `SUPublicEDKey`; the private half
+lives in the `SPARKLE_PRIVATE_KEY` repository secret. To keep a local copy, import the
+key file into your Keychain with `./bin/generate_keys -f sparkle_private_key`.
+
+To replace the key pair (only if the private key is lost: installed copies will then
+need one manual reinstall), make a new one on a Mac with Sparkle's tools
+(from the [Sparkle release](https://github.com/sparkle-project/Sparkle/releases) archive):
+
+```sh
+./bin/generate_keys              # stores the private key in your login Keychain, prints the public key
+./bin/generate_keys -x sparkle_private_key
+gh secret set SPARKLE_PRIVATE_KEY --repo cayde-6/QuotaBar < sparkle_private_key
+rm sparkle_private_key
+```
+
+Put the printed public key in `SUPublicEDKey` in `QuotaBar/Info.plist`. Keep the
+Keychain copy: losing the private key means installed copies can't verify any
+future update. The workflow refuses to release while either half is missing.
 
 </details>
 
