@@ -4,6 +4,7 @@ import Foundation
 /// account's usage/rate-limit endpoint. Never refreshes or stores tokens itself.
 actor ClaudeQuotaProvider: QuotaProviding {
     private let timeout: TimeInterval = 20
+    static let userAgent = "claude-code/2.1.0"
     private let credentialsStore = ClaudeCredentialsStore()
     private var nextAutomaticAttempt: Date?
 
@@ -34,10 +35,12 @@ actor ClaudeQuotaProvider: QuotaProviding {
 
         let credentials = try credentialsStore.load(allowInteraction: allowInteraction)
 
-        let expiresAt = Date(timeIntervalSince1970: TimeInterval(credentials.expiresAtMillis) / 1000)
-        guard expiresAt > Date() else {
-            // Never attempt to refresh — Claude Code owns that lifecycle.
-            throw QuotaError.tokenExpired
+        if let expiresAtMillis = credentials.expiresAtMillis {
+            let expiresAt = Date(timeIntervalSince1970: TimeInterval(expiresAtMillis) / 1000)
+            guard expiresAt > Date() else {
+                // Never attempt to refresh — Claude Code owns that lifecycle.
+                throw QuotaError.tokenExpired
+            }
         }
 
         return try await fetchUsage(accessToken: credentials.accessToken)
@@ -50,7 +53,10 @@ actor ClaudeQuotaProvider: QuotaProviding {
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
-        request.setValue("QuotaBar/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // The endpoint belongs to Claude Code and is not a public API; requests that don't
+        // identify as Claude Code have been answered with errors or persistent throttling.
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = timeout
 
         // Ephemeral session: nothing is cached or persisted to disk.

@@ -2,9 +2,10 @@ import Foundation
 import Security
 
 /// Claude Code's own OAuth credentials, as read from disk or the Keychain.
-struct ClaudeCredentials {
+struct ClaudeCredentials: Equatable {
     let accessToken: String
-    let expiresAtMillis: Int64
+    /// Nil when Claude Code didn't record an expiry; the request then decides.
+    let expiresAtMillis: Int64?
 }
 
 /// Read-only reader of Claude Code's own OAuth credentials. Never refreshes or stores
@@ -25,7 +26,7 @@ struct ClaudeCredentialsStore {
         if let configDir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !configDir.isEmpty {
             let url = URL(fileURLWithPath: configDir).appendingPathComponent(".credentials.json")
             if let data = try? Data(contentsOf: url) {
-                if let credentials = try? parseCredentials(data) {
+                if case .success(let credentials) = Self.parseCredentials(data) {
                     return credentials
                 }
                 sawMalformedFile = true
@@ -35,15 +36,14 @@ struct ClaudeCredentialsStore {
         let homeCredentials = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/.credentials.json")
         if let data = try? Data(contentsOf: homeCredentials) {
-            if let credentials = try? parseCredentials(data) {
+            if case .success(let credentials) = Self.parseCredentials(data) {
                 return credentials
             }
             sawMalformedFile = true
         }
 
         do {
-            let keychainData = try readFromKeychain()
-            return try parseCredentials(keychainData)
+            return try readFromKeychain()
         } catch let failure as KeychainLookupFailure {
             if failure.status == errSecItemNotFound, sawMalformedFile {
                 // No item in the Keychain, but a file elsewhere existed and was broken —
@@ -54,30 +54,84 @@ struct ClaudeCredentialsStore {
         }
     }
 
-    private func readFromKeychain() throws -> Data {
+    /// Claude Code may leave more than one `Claude Code-credentials` item behind (for
+    /// example one per account name, or one that only holds MCP server OAuth state), so
+    /// every candidate is tried, newest first, and the first one carrying a Claude sign-in
+    /// wins. Listing the items reads attributes only, which never needs a prompt.
+    private func readFromKeychain() throws -> ClaudeCredentials {
         let service = "Claude Code-credentials"
+        let accounts = keychainAccounts(service: service)
 
-        var query: [String: Any] = [
+        var firstFailure: OSStatus?
+        var sawItemWithoutSignIn = false
+        for account in accounts {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: account,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne
+            ]
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            guard status == errSecSuccess, let data = item as? Data else {
+                if firstFailure == nil { firstFailure = status }
+                continue
+            }
+            switch Self.parseCredentials(data) {
+            case .success(let credentials):
+                return credentials
+            case .failure(.signInNeeded):
+                sawItemWithoutSignIn = true
+            case .failure:
+                continue
+            }
+        }
+
+        if sawItemWithoutSignIn {
+            throw QuotaError.signInNeeded
+        }
+        if let firstFailure {
+            throw KeychainLookupFailure(status: firstFailure)
+        }
+        if !accounts.isEmpty {
+            // Every item was readable, but none parsed.
+            throw QuotaError.malformedResponse
+        }
+        throw KeychainLookupFailure(status: errSecItemNotFound)
+    }
+
+    /// Account names of every item under `service`, most recently modified first, with the
+    /// current user's name first among equals (Claude Code's own convention).
+    private func keychainAccounts(service: String) -> [String] {
+        let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: NSUserName(),
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
         ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let items = (status == errSecSuccess ? result as? [[String: Any]] : nil) ?? []
 
-        var item: CFTypeRef?
-        var status = SecItemCopyMatching(query as CFDictionary, &item)
-
-        if status == errSecItemNotFound {
-            query.removeValue(forKey: kSecAttrAccount as String)
-            item = nil
-            status = SecItemCopyMatching(query as CFDictionary, &item)
+        let userName = NSUserName()
+        let sorted = items.sorted { lhs, rhs in
+            let lhsDate = (lhs[kSecAttrModificationDate as String] as? Date) ?? .distantPast
+            let rhsDate = (rhs[kSecAttrModificationDate as String] as? Date) ?? .distantPast
+            if lhsDate != rhsDate { return lhsDate > rhsDate }
+            return (lhs[kSecAttrAccount as String] as? String) == userName
         }
-
-        guard status == errSecSuccess, let data = item as? Data else {
-            throw KeychainLookupFailure(status: status)
+        var accounts: [String] = []
+        for item in sorted {
+            let account = (item[kSecAttrAccount as String] as? String) ?? ""
+            if !accounts.contains(account) { accounts.append(account) }
         }
-        return data
+        if accounts.isEmpty, status != errSecItemNotFound {
+            // Attribute listing failed for another reason (locked keychain, ...): still try
+            // the conventional account so the real status gets reported.
+            accounts = [userName]
+        }
+        return accounts
     }
 
     /// `errSecAuthFailed`/`errSecInteractionNotAllowed`/`errSecInteractionRequired` mean two
@@ -105,13 +159,28 @@ struct ClaudeCredentialsStore {
         }
     }
 
-    private func parseCredentials(_ data: Data) throws -> ClaudeCredentials {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let oauth = object["claudeAiOauth"] as? [String: Any],
-              let accessToken = oauth["accessToken"] as? String,
-              let expiresAt = (oauth["expiresAt"] as? NSNumber)?.int64Value else {
-            throw QuotaError.malformedResponse
+    /// Parses Claude Code's credential JSON. A valid JSON object without a
+    /// `claudeAiOauth` sign-in (Claude Code 2.1 can store only `mcpOAuth` there) is
+    /// `.signInNeeded`; anything else that doesn't fit is `.malformedResponse`.
+    /// `expiresAt` is accepted as milliseconds, either a number or a numeric string.
+    static func parseCredentials(_ data: Data) -> Result<ClaudeCredentials, QuotaError> {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return .failure(.malformedResponse)
         }
-        return ClaudeCredentials(accessToken: accessToken, expiresAtMillis: expiresAt)
+        guard let oauth = object["claudeAiOauth"] as? [String: Any] else {
+            return .failure(.signInNeeded)
+        }
+        guard let accessToken = oauth["accessToken"] as? String, !accessToken.isEmpty else {
+            return .failure(.signInNeeded)
+        }
+        let expiresAt: Int64?
+        if let number = oauth["expiresAt"] as? NSNumber {
+            expiresAt = number.int64Value
+        } else if let string = oauth["expiresAt"] as? String {
+            expiresAt = Int64(string) ?? Double(string).map { Int64($0) }
+        } else {
+            expiresAt = nil
+        }
+        return .success(ClaudeCredentials(accessToken: accessToken, expiresAtMillis: expiresAt))
     }
 }

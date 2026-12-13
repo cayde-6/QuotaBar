@@ -8,7 +8,8 @@ enum ClaudeUsageResponse {
         }
 
         let shortWindow = parseWindow(object["five_hour"])
-        let weeklyWindow = parseWindow(object["seven_day"])
+        // `seven_day_oauth_apps` is the weekly window some accounts get instead.
+        let weeklyWindow = parseWindow(object["seven_day"]) ?? parseWindow(object["seven_day_oauth_apps"])
 
         guard shortWindow != nil || weeklyWindow != nil else {
             // Valid JSON without either window: the endpoint changed shape.
