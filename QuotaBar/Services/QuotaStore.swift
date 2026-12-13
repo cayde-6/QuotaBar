@@ -80,13 +80,12 @@ final class QuotaStore {
     /// A plain closure is simpler here than observation-tracking machinery for a single observer.
     var onUpdate: (() -> Void)?
 
-    /// A newer release than the one running, if the periodic GitHub check found one.
-    var availableUpdate: (version: String, releaseURL: URL)? { updateChecker.availableUpdate }
+    /// Sparkle-backed updates: background checks plus the Settings button.
+    let updater = AppUpdater()
 
     private let codexRefresher = ProviderRefresher(provider: CodexQuotaProvider())
     private let claudeRefresher = ProviderRefresher(provider: ClaudeQuotaProvider())
     private let refreshScheduler = RefreshScheduler()
-    private let updateChecker = UpdateChecker()
 
     init() {
         codex = Self.restoredState(for: .codex)
@@ -98,7 +97,6 @@ final class QuotaStore {
         refreshScheduler.onFreshnessCheck = { [weak self] date in
             self?.updateFreshness(at: date)
         }
-        updateChecker.startPolling()
     }
 
     func start() {

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1C0FFEE00000000000000C3 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A1C0FFEE00000000000000C2 /* Sparkle */; };
 		CE1539AA282C4239A8820111 /* RefreshScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1539AA282C4239A8820112 /* RefreshScheduler.swift */; };
 		F821C3879D3144FEBC9FF5DA /* QuotaError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660D089341274D3185826784 /* QuotaError.swift */; };
 		9549BB9C6E494CD590824509 /* QuotaWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA627F44AC7C43D1AEADA129 /* QuotaWindow.swift */; };
@@ -75,6 +76,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1C0FFEE00000000000000C3 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -140,6 +142,9 @@
 				D20F46D315BADECCC32EC4C6 /* QuotaBar */,
 			);
 			name = QuotaBar;
+			packageProductDependencies = (
+				A1C0FFEE00000000000000C2 /* Sparkle */,
+			);
 			productName = QuotaBar;
 			productReference = 054BE94558145E6C021E1DCF /* QuotaBar.app */;
 			productType = "com.apple.product-type.application";
@@ -191,6 +196,9 @@
 				Base,
 			);
 			mainGroup = CB4FFB18D3DF9516B8E927DA;
+			packageReferences = (
+				A1C0FFEE00000000000000C1 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			productRefGroup = 052CB54DC343F5255ED4C714 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -494,6 +502,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A1C0FFEE00000000000000C1 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A1C0FFEE00000000000000C2 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C0FFEE00000000000000C1 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 2FC899B264DAEDA33B503429 /* Project object */;
 }

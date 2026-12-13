@@ -22,6 +22,22 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Check update signing is configured
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          # Without both halves of the EdDSA key pair, installed copies would reject
+          # every update. Stop before building anything.
+          public_key=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" QuotaBar/Info.plist)
+          if [ -z "$public_key" ] || [ "$public_key" = "SPARKLE_PUBLIC_KEY_NOT_SET" ]; then
+            echo "::error::SUPublicEDKey in QuotaBar/Info.plist is not set. See README → Releasing."
+            exit 1
+          fi
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::The SPARKLE_PRIVATE_KEY repository secret is missing. See README → Releasing."
+            exit 1
+          fi
+
       - name: Check release version selection
         run: bash scripts/test-next-version.sh
 
@@ -80,6 +96,53 @@ jobs:
           test -f "$dmg"
           hdiutil verify "$dmg"
 
+      - name: Sign the update and write the appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          NEXT_TAG: ${{ steps.version.outputs.next_tag }}
+          NEXT_VERSION: ${{ steps.version.outputs.next_version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          sparkle_version=2.10.1
+          curl -fsSL -o "$RUNNER_TEMP/sparkle.tar.xz" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/${sparkle_version}/Sparkle-${sparkle_version}.tar.xz"
+          mkdir -p "$RUNNER_TEMP/sparkle"
+          tar -xf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle"
+
+          products=build/Build/Products/Release
+          dmg="$products/QuotaBar-${NEXT_TAG}.dmg"
+
+          key_file="$RUNNER_TEMP/sparkle_private_key"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$key_file"
+          # Prints: sparkle:edSignature="…" length="…"
+          signature_attributes=$("$RUNNER_TEMP/sparkle/bin/sign_update" --ed-key-file "$key_file" "$dmg")
+          rm -f "$key_file"
+
+          pub_date=$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')
+          cat > "$products/appcast.xml" <<XML
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>QuotaBar</title>
+              <item>
+                <title>${NEXT_TAG}</title>
+                <pubDate>${pub_date}</pubDate>
+                <sparkle:version>${BUILD_NUMBER}</sparkle:version>
+                <sparkle:shortVersionString>${NEXT_VERSION}</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>14.0.0</sparkle:minimumSystemVersion>
+                <sparkle:releaseNotesLink>https://github.com/${GITHUB_REPOSITORY}/releases/tag/${NEXT_TAG}</sparkle:releaseNotesLink>
+                <enclosure url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${NEXT_TAG}/QuotaBar-${NEXT_TAG}.dmg"
+                           ${signature_attributes}
+                           type="application/octet-stream" />
+              </item>
+            </channel>
+          </rss>
+          XML
+
+          # A fixed-name copy for the Homebrew cask, which always installs the latest release.
+          cp "$dmg" "$products/QuotaBar.dmg"
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -95,6 +158,8 @@ jobs:
 
           gh release create "$NEXT_TAG" \
             "build/Build/Products/Release/QuotaBar-${NEXT_TAG}.dmg" \
+            "build/Build/Products/Release/QuotaBar.dmg" \
+            "build/Build/Products/Release/appcast.xml" \
             --title "$NEXT_TAG" \
             --target "${{ github.sha }}" \
             "${notes_args[@]}"

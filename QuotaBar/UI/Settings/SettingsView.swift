@@ -2,7 +2,7 @@ import SwiftUI
 import ServiceManagement
 
 /// Everything that isn't the quota readout itself: provider choice, surface choice,
-/// refresh interval, launch-at-login, update notice, and Quit. Shown in its own window (see
+/// refresh interval, launch-at-login, updates, and Quit. Shown in its own window (see
 /// `SettingsWindowController`) rather than the popover, which is reserved for
 /// provider cards.
 struct SettingsView: View {
@@ -95,19 +95,24 @@ struct SettingsView: View {
                     }
                 }
 
-                if let availableUpdate = store.availableUpdate {
-                    HStack {
-                        SettingsRowIcon(systemName: "arrow.down.circle", tint: .purple)
-                        Text("Update available: \(availableUpdate.version)")
-                        Spacer()
-                        Button("Download") {
-                            NSWorkspace.shared.open(availableUpdate.releaseURL)
-                        }
-                    }
+                HStack {
+                    SettingsRowIcon(systemName: "arrow.down.circle", tint: .purple)
+                    Text("Check for Updates Automatically")
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { store.updater.automaticallyChecksForUpdates },
+                        set: { store.updater.automaticallyChecksForUpdates = $0 }
+                    ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
                 HStack {
                     Spacer()
+                    Button("Check for Updates…") {
+                        store.updater.checkForUpdates()
+                    }
+                    .disabled(!store.updater.canCheckForUpdates)
                     Button("Quit QuotaBar") {
                         NSApplication.shared.terminate(nil)
                     }
