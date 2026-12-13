@@ -237,7 +237,12 @@ Releases run from **Actions → Release → Run workflow**. The workflow builds,
 packages the DMG, signs it for Sparkle and publishes `appcast.xml`, the versioned
 DMG and a fixed-name `QuotaBar.dmg` (for the Homebrew cask) to a new GitHub release.
 
-Update signing needs a one-time EdDSA key pair, made on a Mac with Sparkle's tools
+The public half of the signing key is already in `SUPublicEDKey`; the private half
+lives in the `SPARKLE_PRIVATE_KEY` repository secret. To keep a local copy, import the
+key file into your Keychain with `./bin/generate_keys -f sparkle_private_key`.
+
+To replace the key pair (only if the private key is lost: installed copies will then
+need one manual reinstall), make a new one on a Mac with Sparkle's tools
 (from the [Sparkle release](https://github.com/sparkle-project/Sparkle/releases) archive):
 
 ```sh
