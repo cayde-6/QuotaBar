@@ -25,7 +25,7 @@
 	<key>SUFeedURL</key>
 	<string>https://github.com/cayde-6/QuotaBar/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>SPARKLE_PUBLIC_KEY_NOT_SET</string>
+	<string>8xWq3yBv4yUyLOc9G7ua478srSZJ05KUB4jClbbVkZQ=</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUVerifyUpdateBeforeExtraction</key>
