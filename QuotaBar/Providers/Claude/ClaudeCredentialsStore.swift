@@ -1,55 +1,74 @@
 import Foundation
 import Security
 
-/// Claude Code's own OAuth credentials, as read from disk or the Keychain.
+/// Claude Code's own OAuth credentials, as read from the Keychain.
 struct ClaudeCredentials: Equatable {
     let accessToken: String
     /// Nil when Claude Code didn't record an expiry; the request then decides.
     let expiresAtMillis: Int64?
 }
 
+/// In-memory memo of parsed Keychain items, keyed by account and validated by the item's
+/// modification date. Reading an item's data can show a system prompt once Claude Code has
+/// rewritten it (macOS drops our access then), so an unchanged item is never read twice.
+/// An item without a known modification date is never served from the cache.
+struct ClaudeKeychainCache {
+    enum Outcome: Equatable {
+        case credentials(ClaudeCredentials)
+        /// A well-formed item that carries no Claude sign-in (e.g. only MCP OAuth state).
+        case signInNeeded
+    }
+
+    struct CachedEntry: Equatable {
+        let modificationDate: Date
+        let outcome: Outcome
+    }
+
+    private var entries: [String: CachedEntry] = [:]
+
+    func lookup(account: String, modificationDate: Date?) -> CachedEntry? {
+        guard let modificationDate, let entry = entries[account],
+              entry.modificationDate == modificationDate else { return nil }
+        return entry
+    }
+
+    mutating func store(account: String, modificationDate: Date?, outcome: Outcome) {
+        guard let modificationDate else { return }
+        entries[account] = CachedEntry(modificationDate: modificationDate, outcome: outcome)
+    }
+}
+
 /// Read-only reader of Claude Code's own OAuth credentials. Never refreshes or stores
-/// tokens itself.
+/// tokens itself; an expired token is refreshed by the CLI, which the provider may ask to run.
 struct ClaudeCredentialsStore {
-    /// Thrown internally by `readFromKeychain` so `loadCredentials` can see the raw
-    /// `OSStatus` and decide between "not signed in" and "a file elsewhere was malformed".
+    /// Lives as long as the store, which the provider keeps between fetches.
+    private var keychainCache = ClaudeKeychainCache()
+
+    private static let service = "Claude Code-credentials"
+
+    /// Thrown internally by `readFromKeychain` so `load` can see the raw `OSStatus` and
+    /// classify it.
     private struct KeychainLookupFailure: Error {
         let status: OSStatus
     }
 
-    func load(allowInteraction: Bool) throws -> ClaudeCredentials {
-        // A source that exists but fails to parse must not block the fallback chain —
-        // e.g. a leftover ~/.claude/.credentials.json in an old format should not hide
-        // working credentials that are actually sitting in the Keychain.
-        var sawMalformedFile = false
-
-        if let configDir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !configDir.isEmpty {
-            let url = URL(fileURLWithPath: configDir).appendingPathComponent(".credentials.json")
-            if let data = try? Data(contentsOf: url) {
-                if case .success(let credentials) = Self.parseCredentials(data) {
-                    return credentials
-                }
-                sawMalformedFile = true
-            }
+    /// True when the next `load` would have to read an item's secret (some listed item is not
+    /// answered by the cache). Reads attributes only, so it never prompts.
+    func needsSecretRead() -> Bool {
+        keychainAccounts(service: Self.service).contains {
+            keychainCache.lookup(account: $0.account, modificationDate: $0.modificationDate) == nil
         }
+    }
 
-        let homeCredentials = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".claude/.credentials.json")
-        if let data = try? Data(contentsOf: homeCredentials) {
-            if case .success(let credentials) = Self.parseCredentials(data) {
-                return credentials
-            }
-            sawMalformedFile = true
-        }
+    /// Modification date of the most recently changed item, from attributes only (no prompt).
+    func newestKeychainModificationDate() -> Date? {
+        keychainAccounts(service: Self.service).compactMap(\.modificationDate).max()
+    }
 
+    mutating func load(allowInteraction: Bool) throws -> ClaudeCredentials {
         do {
             return try readFromKeychain()
         } catch let failure as KeychainLookupFailure {
-            if failure.status == errSecItemNotFound, sawMalformedFile {
-                // No item in the Keychain, but a file elsewhere existed and was broken —
-                // that's a more useful diagnosis than "not signed in".
-                throw QuotaError.malformedResponse
-            }
             throw classifyKeychainError(failure.status, allowInteraction: allowInteraction)
         }
     }
@@ -57,14 +76,25 @@ struct ClaudeCredentialsStore {
     /// Claude Code may leave more than one `Claude Code-credentials` item behind (for
     /// example one per account name, or one that only holds MCP server OAuth state), so
     /// every candidate is tried, newest first, and the first one carrying a Claude sign-in
-    /// wins. Listing the items reads attributes only, which never needs a prompt.
-    private func readFromKeychain() throws -> ClaudeCredentials {
-        let service = "Claude Code-credentials"
+    /// wins. Listing the items reads attributes only, which never needs a prompt. An item whose
+    /// modification date matches the last successful read is answered from `keychainCache`,
+    /// so a prompt can only appear after the item actually changed.
+    private mutating func readFromKeychain() throws -> ClaudeCredentials {
+        let service = Self.service
         let accounts = keychainAccounts(service: service)
 
         var firstFailure: OSStatus?
         var sawItemWithoutSignIn = false
-        for account in accounts {
+        for (account, modificationDate) in accounts {
+            if let cached = keychainCache.lookup(account: account, modificationDate: modificationDate) {
+                switch cached.outcome {
+                case .credentials(let credentials):
+                    return credentials
+                case .signInNeeded:
+                    sawItemWithoutSignIn = true
+                }
+                continue
+            }
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
@@ -75,13 +105,23 @@ struct ClaudeCredentialsStore {
             var item: CFTypeRef?
             let status = SecItemCopyMatching(query as CFDictionary, &item)
             guard status == errSecSuccess, let data = item as? Data else {
+                switch status {
+                case errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed, errSecInteractionRequired:
+                    // Declined or not allowed to ask: trying more items would only repeat the
+                    // prompt (or the refusal), and this outranks a "no sign-in" item seen earlier.
+                    throw KeychainLookupFailure(status: status)
+                default:
+                    break
+                }
                 if firstFailure == nil { firstFailure = status }
                 continue
             }
             switch Self.parseCredentials(data) {
             case .success(let credentials):
+                keychainCache.store(account: account, modificationDate: modificationDate, outcome: .credentials(credentials))
                 return credentials
             case .failure(.signInNeeded):
+                keychainCache.store(account: account, modificationDate: modificationDate, outcome: .signInNeeded)
                 sawItemWithoutSignIn = true
             case .failure:
                 continue
@@ -101,9 +141,10 @@ struct ClaudeCredentialsStore {
         throw KeychainLookupFailure(status: errSecItemNotFound)
     }
 
-    /// Account names of every item under `service`, most recently modified first, with the
-    /// current user's name first among equals (Claude Code's own convention).
-    private func keychainAccounts(service: String) -> [String] {
+    /// Account names (with their modification dates, when known) of every item under
+    /// `service`, most recently modified first, with the current user's name first among
+    /// equals (Claude Code's own convention).
+    private func keychainAccounts(service: String) -> [(account: String, modificationDate: Date?)] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -121,15 +162,17 @@ struct ClaudeCredentialsStore {
             if lhsDate != rhsDate { return lhsDate > rhsDate }
             return (lhs[kSecAttrAccount as String] as? String) == userName
         }
-        var accounts: [String] = []
+        var accounts: [(account: String, modificationDate: Date?)] = []
         for item in sorted {
             let account = (item[kSecAttrAccount as String] as? String) ?? ""
-            if !accounts.contains(account) { accounts.append(account) }
+            if !accounts.contains(where: { $0.account == account }) {
+                accounts.append((account, item[kSecAttrModificationDate as String] as? Date))
+            }
         }
         if accounts.isEmpty, status != errSecItemNotFound {
             // Attribute listing failed for another reason (locked keychain, ...): still try
             // the conventional account so the real status gets reported.
-            accounts = [userName]
+            accounts = [(userName, nil)]
         }
         return accounts
     }

@@ -1,12 +1,16 @@
 import Foundation
 
-/// Read-only reader of Claude Code's own OAuth credentials, used to query the
-/// account's usage/rate-limit endpoint. Never refreshes or stores tokens itself.
+/// Reader of Claude Code's own OAuth credentials, used to query the account's
+/// usage/rate-limit endpoint. QuotaBar never refreshes or stores tokens itself (it never
+/// touches the refresh token); when the access token has expired it can only ask the
+/// Claude Code CLI to refresh it (see `ClaudeCLITokenRefresher`) and then re-read Keychain.
 actor ClaudeQuotaProvider: QuotaProviding {
     private let timeout: TimeInterval = 20
     static let userAgent = "claude-code/2.1.0"
-    private let credentialsStore = ClaudeCredentialsStore()
+    // `var`: the store memoizes Keychain reads by modification date (actor isolation keeps it safe).
+    private var credentialsStore = ClaudeCredentialsStore()
     private var nextAutomaticAttempt: Date?
+    private var lastCLIRefreshAttempt: Date?
 
     /// `allowInteraction` controls whether the Keychain read below is allowed to show a
     /// system authentication prompt. Keychain interaction is disabled process-wide by
@@ -33,17 +37,41 @@ actor ClaudeQuotaProvider: QuotaProviding {
             }
         }
 
-        let credentials = try credentialsStore.load(allowInteraction: allowInteraction)
+        // The CLI rewrites the Keychain item whenever it refreshes, which would make a second
+        // read prompt again. So when the item is about to be read for real and is old enough
+        // that its token is probably expired, refresh first and read (and prompt) only once.
+        if credentialsStore.needsSecretRead(),
+           ClaudeCLIRefreshPolicy.shouldPreRefresh(newestModification: credentialsStore.newestKeychainModificationDate(), now: Date()) {
+            let now = Date()
+            if ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: lastCLIRefreshAttempt, now: now, userInitiated: allowInteraction) {
+                lastCLIRefreshAttempt = now
+                _ = await ClaudeCLITokenRefresher.refresh()
+            }
+        }
 
-        if let expiresAtMillis = credentials.expiresAtMillis {
-            let expiresAt = Date(timeIntervalSince1970: TimeInterval(expiresAtMillis) / 1000)
-            guard expiresAt > Date() else {
-                // Never attempt to refresh — Claude Code owns that lifecycle.
+        var credentials = try credentialsStore.load(allowInteraction: allowInteraction)
+
+        if Self.isExpired(credentials) {
+            // The CLI only refreshes its token when it runs, which may be hours apart, so
+            // ask it to (throttled). QuotaBar still never touches the refresh token.
+            let now = Date()
+            guard ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: lastCLIRefreshAttempt, now: now, userInitiated: allowInteraction) else {
+                throw QuotaError.tokenExpired
+            }
+            lastCLIRefreshAttempt = now
+            _ = await ClaudeCLITokenRefresher.refresh()
+            credentials = try credentialsStore.load(allowInteraction: allowInteraction)
+            if Self.isExpired(credentials) {
                 throw QuotaError.tokenExpired
             }
         }
 
         return try await fetchUsage(accessToken: credentials.accessToken)
+    }
+
+    private static func isExpired(_ credentials: ClaudeCredentials) -> Bool {
+        guard let expiresAtMillis = credentials.expiresAtMillis else { return false }
+        return Date(timeIntervalSince1970: TimeInterval(expiresAtMillis) / 1000) <= Date()
     }
 
     // MARK: - Usage request
@@ -99,6 +127,67 @@ actor ClaudeQuotaProvider: QuotaProviding {
         case NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorNetworkConnectionLost:
             return "unreachable"
         default: return "request failed"
+        }
+    }
+}
+
+/// Runs `claude mcp list` (no model request) so the Claude Code CLI refreshes its own
+/// access token in Keychain. Output is discarded; every failure just means "not refreshed".
+enum ClaudeCLITokenRefresher {
+    private static let timeout: TimeInterval = 20
+    /// Grace period between SIGTERM and SIGKILL for a process that ignores the former.
+    private static let killGrace: TimeInterval = 3
+    private static let claudeMissingExitStatus: Int32 = 111
+
+    /// Returns true when the CLI exited successfully. Callers re-read credentials either way.
+    static func refresh() async -> Bool {
+        let process = Process()
+        // Login shell so the user's PATH is available to a GUI app. It is not interactive and does
+        // not read ~/.zshrc, so when `claude` is not on PATH, probe the usual install locations.
+        let script = #"""
+        bin=$(command -v claude 2>/dev/null)
+        if [ -z "$bin" ]; then
+          for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /opt/homebrew/bin/claude /usr/local/bin/claude; do
+            if [ -x "$c" ]; then bin="$c"; break; fi
+          done
+        fi
+        [ -n "$bin" ] || exit \#(claudeMissingExitStatus)
+        exec "$bin" mcp list
+        """#
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-lc", script]
+        // Keep project-level MCP configs out of the way.
+        process.currentDirectoryURL = FileManager.default.temporaryDirectory
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+
+        let timeoutTask = Task {
+            try await Task.sleep(for: .seconds(timeout))
+            guard process.isRunning else { return }
+            process.terminate()
+            // SIGTERM can be ignored; without SIGKILL terminationHandler would never fire and the
+            // continuation below would hang forever. The task is cancelled only after the process
+            // has exited (or never started), so cancellation cannot cut the escalation short.
+            try await Task.sleep(for: .seconds(killGrace))
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+        defer {
+            timeoutTask.cancel()
+            // Never leak the process, on any exit path (the timeout task owns the SIGKILL escalation).
+            if process.isRunning { process.terminate() }
+        }
+
+        return await withCheckedContinuation { continuation in
+            process.terminationHandler = { finished in
+                continuation.resume(returning: finished.terminationStatus == 0)
+            }
+            do {
+                try process.run()
+            } catch {
+                // terminationHandler never fires when launching fails.
+                continuation.resume(returning: false)
+            }
         }
     }
 }
