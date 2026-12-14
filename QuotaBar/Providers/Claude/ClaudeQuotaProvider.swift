@@ -11,15 +11,22 @@ actor ClaudeQuotaProvider: QuotaProviding {
     private var credentialsStore = ClaudeCredentialsStore()
     private var nextAutomaticAttempt: Date?
     private var lastCLIRefreshAttempt: Date?
+    /// The last time the CLI ran, the token was still expired afterwards. Lets a later fetch
+    /// that cannot run the CLI (background, launch, throttled) keep saying "sign in again"
+    /// instead of "click Refresh". Cleared once a fresh token is read.
+    private var lastCLIRefreshFailed = false
 
-    /// `allowInteraction` controls whether the Keychain read below is allowed to show a
-    /// system authentication prompt. Keychain interaction is disabled process-wide by
-    /// default (see QuotaBarMain.main()); this temporarily lifts that only for the
-    /// duration of this call, and only when the caller says this is one of the two
-    /// refreshes a user actually asked for (first launch, manual Refresh) — see
-    /// QuotaStore.refresh(userInitiated:). Every other refresh path (timer, wake) passes
-    /// false, so a stale/rewritten Keychain item can never pop up a system dialog on its own.
-    func fetch(allowInteraction: Bool) async throws -> ProviderQuota {
+    /// The trigger decides two things (see `RefreshTrigger` and QuotaStore.refresh(trigger:)).
+    /// `allowInteraction` (launch, manual Refresh) lets the Keychain read below show a system
+    /// authentication prompt: interaction is disabled process-wide by default (see
+    /// QuotaBarMain.main()) and this lifts it only for the duration of this call, so timer and
+    /// wake refreshes can never pop up a dialog on their own. `allowCLIRefresh` (manual Refresh
+    /// or re-enabling the provider only, never launch) lets this run the Claude Code CLI to
+    /// renew an expired token. It implies `allowInteraction`; the reverse combination
+    /// (CLI without interaction) does not exist.
+    func fetch(trigger: RefreshTrigger) async throws -> ProviderQuota {
+        let allowInteraction = trigger.allowInteraction
+        let allowCLIRefresh = trigger.allowCLIRefresh
         // A manual Refresh may retry immediately. Timer and wake refreshes respect
         // the pause without reading credentials or contacting Anthropic again.
         if !allowInteraction, let nextAutomaticAttempt, Date() < nextAutomaticAttempt {
@@ -40,11 +47,21 @@ actor ClaudeQuotaProvider: QuotaProviding {
         // The CLI rewrites the Keychain item whenever it refreshes, which would make a second
         // read prompt again. So when the item is about to be read for real and is old enough
         // that its token is probably expired, refresh first and read (and prompt) only once.
-        if credentialsStore.needsSecretRead(),
+        // That guarantee holds only on this user-action path: if the token was already expired
+        // at app launch, the launch read prompted (the CLI doesn't run then), and a later click
+        // can prompt a second time once the CLI has rewritten the item. That is the accepted
+        // price of never running the CLI at launch.
+        // The CLI runs only on an explicit user action (`allowCLIRefresh`): `claude mcp list`
+        // checks the user's remote MCP servers over the network, which must never happen in
+        // the background or just because the app launched.
+        var ranCLI = false
+        if allowCLIRefresh,
+           credentialsStore.needsSecretRead(),
            ClaudeCLIRefreshPolicy.shouldPreRefresh(newestModification: credentialsStore.newestKeychainModificationDate(), now: Date()) {
             let now = Date()
-            if ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: lastCLIRefreshAttempt, now: now, userInitiated: allowInteraction) {
+            if ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: lastCLIRefreshAttempt, now: now) {
                 lastCLIRefreshAttempt = now
+                ranCLI = true
                 _ = await ClaudeCLITokenRefresher.refresh()
             }
         }
@@ -52,19 +69,30 @@ actor ClaudeQuotaProvider: QuotaProviding {
         var credentials = try credentialsStore.load(allowInteraction: allowInteraction)
 
         if Self.isExpired(credentials) {
-            // The CLI only refreshes its token when it runs, which may be hours apart, so
-            // ask it to (throttled). QuotaBar still never touches the refresh token.
+            // The CLI only refreshes its token when it runs, which may be hours apart, so on a
+            // manual Refresh ask it to (throttled). Launch and background refreshes just report
+            // the expiry and wait for the user to click Refresh. QuotaBar still never touches the
+            // refresh token.
+            //
+            // Worst case on this path: one CLI run (20s timeout + 3s kill grace; the throttle
+            // forbids a second run in the same fetch) plus the 20s usage request, plus however
+            // long the user takes over a Keychain prompt — within QuotaStore's 60s timeout for
+            // the Claude refresher.
             let now = Date()
-            guard ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: lastCLIRefreshAttempt, now: now, userInitiated: allowInteraction) else {
-                throw QuotaError.tokenExpired
+            if !ranCLI, allowCLIRefresh,
+               ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: lastCLIRefreshAttempt, now: now) {
+                lastCLIRefreshAttempt = now
+                ranCLI = true
+                _ = await ClaudeCLITokenRefresher.refresh()
+                credentials = try credentialsStore.load(allowInteraction: allowInteraction)
             }
-            lastCLIRefreshAttempt = now
-            _ = await ClaudeCLITokenRefresher.refresh()
-            credentials = try credentialsStore.load(allowInteraction: allowInteraction)
             if Self.isExpired(credentials) {
-                throw QuotaError.tokenExpired
+                // "Not tried yet" and "the CLI didn't help" read differently to the user.
+                if ranCLI { lastCLIRefreshFailed = true }
+                throw lastCLIRefreshFailed ? QuotaError.tokenRefreshFailed : QuotaError.tokenExpired
             }
         }
+        lastCLIRefreshFailed = false
 
         return try await fetchUsage(accessToken: credentials.accessToken)
     }
@@ -132,7 +160,7 @@ actor ClaudeQuotaProvider: QuotaProviding {
 }
 
 /// Runs `claude mcp list` (no model request) so the Claude Code CLI refreshes its own
-/// access token in Keychain. Output is discarded; every failure just means "not refreshed".
+/// access token in Keychain. Only ever called for an explicit user action (Refresh button, re-enabling the provider). Output is discarded; every failure just means "not refreshed".
 enum ClaudeCLITokenRefresher {
     private static let timeout: TimeInterval = 20
     /// Grace period between SIGTERM and SIGKILL for a process that ignores the former.

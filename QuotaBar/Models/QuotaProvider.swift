@@ -24,3 +24,20 @@ enum QuotaProvider: String, Sendable, CaseIterable {
         }
     }
 }
+
+/// Why a refresh is happening, which decides what a provider may do on its own.
+enum RefreshTrigger: Sendable {
+    /// Timer or wake from sleep: nothing the user asked for, so no prompts and no CLI.
+    case background
+    /// App launch (including login auto-start): a Keychain prompt is allowed, running the
+    /// Claude Code CLI is not, since the user did not ask for anything.
+    case launch
+    /// The Refresh button or re-enabling a provider: the user asked, so both are allowed.
+    case userAction
+
+    /// Whether a system Keychain prompt may appear.
+    var allowInteraction: Bool { self != .background }
+    /// Whether the Claude Code CLI may be run to refresh an expired token. Implies
+    /// `allowInteraction`; the reverse is not true (`.launch`).
+    var allowCLIRefresh: Bool { self == .userAction }
+}

@@ -40,7 +40,7 @@ final class QuotaStore {
             enabledProviders.insert(provider)
             // The user explicitly asked to see this provider again, so fetch now
             // instead of waiting for the next periodic refresh.
-            refresher(for: provider).refresh(userInitiated: true)
+            refresher(for: provider).refresh(trigger: .userAction)
         } else {
             enabledProviders.remove(provider)
         }
@@ -84,8 +84,9 @@ final class QuotaStore {
     let updater = AppUpdater()
 
     private let codexRefresher = ProviderRefresher(provider: CodexQuotaProvider())
-    // Longer than the default: an expired token may first wait up to 20s for `claude mcp list`
-    // (ClaudeCLITokenRefresher) before the 20s usage request.
+    // Longer than the default: on a manual Refresh an expired token may first wait up to 23s
+    // for `claude mcp list` (ClaudeCLITokenRefresher) before the 20s usage request, plus time
+    // spent on a Keychain prompt.
     private let claudeRefresher = ProviderRefresher(provider: ClaudeQuotaProvider(), timeout: 60)
     private let refreshScheduler = RefreshScheduler()
 
@@ -94,7 +95,7 @@ final class QuotaStore {
         claude = Self.restoredState(for: .claude)
         codexRefresher.onEvent = { [weak self] event in self?.apply(event, for: .codex, to: \.codex) }
         claudeRefresher.onEvent = { [weak self] event in self?.apply(event, for: .claude, to: \.claude) }
-        refreshScheduler.onTick = { [weak self] userInitiated in self?.refresh(userInitiated: userInitiated) }
+        refreshScheduler.onTick = { [weak self] trigger in self?.refresh(trigger: trigger) }
         refreshScheduler.mostRecentAttempt = { [weak self] in self?.mostRecentAttempt }
         refreshScheduler.onFreshnessCheck = { [weak self] date in
             self?.updateFreshness(at: date)
@@ -103,7 +104,7 @@ final class QuotaStore {
 
     func start() {
         updateFreshness()
-        refresh(userInitiated: true) // the one automatic refresh allowed to prompt for Keychain access
+        refresh(trigger: .launch) // the one automatic refresh allowed to prompt for Keychain access (but never to run the CLI)
         refreshScheduler.startAutoRefreshLoop(intervalMinutes: refreshIntervalMinutes)
         refreshScheduler.observeSystemWake()
     }
@@ -114,14 +115,14 @@ final class QuotaStore {
     /// (e.g. from a manual Refresh click) since ProviderRefresher skips a provider that
     /// already has a request in flight or abandoned.
     ///
-    /// `userInitiated` is passed straight through to ClaudeQuotaProvider as
-    /// `allowInteraction`: pass `true` only for a refresh the user actually asked for
-    /// (app launch, the Refresh button) — never for the auto-refresh timer or a
-    /// post-wake refresh, or a rewritten Keychain item could pop up a system dialog
-    /// completely unprompted.
-    func refresh(userInitiated: Bool) {
+    /// `trigger` is passed straight through to the providers. `.userAction` (the Refresh
+    /// button, re-enabling a provider) may show a Keychain prompt and run the Claude Code CLI
+    /// to renew an expired token; `.launch` may show the prompt but never runs the CLI;
+    /// `.background` (timer, wake) does neither, or a rewritten Keychain item could pop up a
+    /// system dialog unprompted and `claude mcp list` would hit the network in the background.
+    func refresh(trigger: RefreshTrigger) {
         for provider in QuotaProvider.allCases where isEnabled(provider) {
-            refresher(for: provider).refresh(userInitiated: userInitiated)
+            refresher(for: provider).refresh(trigger: trigger)
         }
     }
 

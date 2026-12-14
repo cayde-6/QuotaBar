@@ -6,9 +6,9 @@ import Foundation
 /// is ever allowed to prompt for Keychain access — see the comments below.
 @MainActor
 final class RefreshScheduler {
-    /// Called on every trigger. `userInitiated` is always false — both triggers here are
-    /// background refreshes, never one the user asked for.
-    var onTick: ((Bool) -> Void)?
+    /// Called on every trigger. Always `.background` — both triggers here are
+    /// refreshes nobody asked for.
+    var onTick: ((RefreshTrigger) -> Void)?
 
     /// Re-evaluates snapshot age at its deadline or after system wake; never polls.
     var onFreshnessCheck: ((Date) -> Void)?
@@ -48,7 +48,7 @@ final class RefreshScheduler {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Double(intervalMinutes) * 60))
                 guard !Task.isCancelled else { return }
-                self?.onTick?(false) // never allowed to prompt for Keychain access
+                self?.onTick?(.background) // never allowed to prompt for Keychain access
             }
         }
     }
@@ -71,7 +71,7 @@ final class RefreshScheduler {
         if let mostRecentAttempt = mostRecentAttempt?(), Date().timeIntervalSince(mostRecentAttempt) < 60 {
             return
         }
-        onTick?(false) // never allowed to prompt for Keychain access
+        onTick?(.background) // never allowed to prompt for Keychain access
     }
 
     deinit {

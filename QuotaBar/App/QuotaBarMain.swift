@@ -16,9 +16,10 @@ enum QuotaBarMain {
         // rewrites its own credential item whenever it refreshes its OAuth token, which
         // resets any "Always Allow" the user previously granted — so a background
         // refresh could otherwise pop up a system access-request dialog at any time,
-        // unprompted. ClaudeQuotaProvider.fetch(allowInteraction:) is the only place that
-        // ever turns this back on, and only for the two refreshes a user actually asked
-        // for (first launch, manual Refresh).
+        // unprompted. ClaudeQuotaProvider.fetch(trigger:) is the only place that
+        // ever turns this back on, and only for three paths: the refresh at launch, the
+        // Refresh button, and re-enabling a provider. Only the last two may also run the
+        // Claude Code CLI.
         setKeychainInteractionAllowed(false)
 
         let app = NSApplication.shared

@@ -11,10 +11,10 @@ actor CodexQuotaProvider: QuotaProviding {
     // something narrower — see the comment in the catch block).
     private let codexMissingExitStatus: Int32 = 111
 
-    // codex app-server never shows system dialogs on its own, so `allowInteraction` has
+    // codex app-server never shows system dialogs on its own, so `trigger` has
     // nothing to do here — the parameter exists only to satisfy the shared
     // QuotaProviding contract that ClaudeQuotaProvider's Keychain prompt needs.
-    func fetch(allowInteraction: Bool) async throws -> ProviderQuota {
+    func fetch(trigger: RefreshTrigger) async throws -> ProviderQuota {
         let process = Process()
         // Launched through a login shell so it inherits the user's real PATH — a GUI app
         // starts with a minimal PATH and would not find `codex` or `node` otherwise.

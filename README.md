@@ -28,8 +28,8 @@ small floating widget you park against a screen edge — see
 
 It reads the credentials the two CLIs already store on your Mac. It never logs
 in, never touches a refresh token, never writes a credential anywhere. If
-Claude's access token has expired, QuotaBar only asks the Claude Code CLI to
-refresh its own (details at the bottom of this page).
+Claude's access token has expired, pressing `Refresh` only asks the Claude Code
+CLI to refresh its own (details at the bottom of this page).
 
 ## Install
 
@@ -196,7 +196,8 @@ rewritten item comes back with a fresh list of trusted applications — so
 QuotaBar's permission is dropped every few hours.
 
 **Background refreshes are therefore never allowed to show that prompt.** Only
-two paths may: the first refresh after launch, and pressing `Refresh` yourself.
+two paths may: the first refresh after launch, and pressing `Refresh` yourself
+(or switching the provider back on).
 Everything else (the timer, waking from sleep) fails quietly instead, showing
 `!` in the menu bar and *"Keychain access needed — click Refresh"* in the
 popover. One click restores it. Without this rule the app would stack up system
@@ -226,11 +227,17 @@ token and never performs a login flow of its own.
 
 If Claude's access token has expired (or the Keychain item is old enough that it
 probably has), QuotaBar asks the Claude Code CLI to refresh it by running
-`claude mcp list` through a login shell — at most once per 15 minutes for
-automatic refreshes, once per minute for a manual `Refresh`. That command sends
-no model request and uses none of your limit, but it briefly starts any MCP
-servers you have configured. The CLI then refreshes and stores its own token;
-QuotaBar re-reads it afterwards.
+`claude mcp list` through a login shell. This happens only when you press
+`Refresh` or when you switch the provider back on in Settings, at most once a
+minute. Neither the refresh at app launch nor background refreshes run the CLI;
+with an expired token they show *"Token expired — click Refresh"*. If the CLI ran
+and the token is still expired, the message becomes *"Token expired — run claude
+to sign in again"*. The command sends no model request and uses
+none of your limit, but it checks the connection to your configured MCP
+servers: remote (HTTP/SSE) ones receive a network request. Local stdio servers
+are not started, because the command runs in a temporary folder that Claude Code
+does not trust. The CLI then refreshes and stores its own token; QuotaBar
+re-reads it afterwards.
 
 </details>
 
