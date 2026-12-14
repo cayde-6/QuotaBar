@@ -35,14 +35,13 @@ struct ClaudeCLIRefreshPolicyTests {
 
     @Test("the first attempt is always allowed")
     func firstAttempt() {
-        #expect(ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: nil, now: now, userInitiated: false))
-        #expect(ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: nil, now: now, userInitiated: true))
+        #expect(ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: nil, now: now))
     }
 
-    @Test("user-initiated attempts wait 60 seconds")
-    func userInitiated() {
-        #expect(!ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: now.addingTimeInterval(-59), now: now, userInitiated: true))
-        #expect(ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: now.addingTimeInterval(-60), now: now, userInitiated: true))
+    @Test("attempts wait 60 seconds")
+    func throttled() {
+        #expect(!ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: now.addingTimeInterval(-59), now: now))
+        #expect(ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: now.addingTimeInterval(-60), now: now))
     }
 
     @Test("pre-refresh only for an item older than 7 hours")
@@ -52,11 +51,17 @@ struct ClaudeCLIRefreshPolicyTests {
         #expect(ClaudeCLIRefreshPolicy.shouldPreRefresh(newestModification: now.addingTimeInterval(-7 * 3600), now: now))
         #expect(ClaudeCLIRefreshPolicy.shouldPreRefresh(newestModification: now.addingTimeInterval(-24 * 3600), now: now))
     }
+}
 
-    @Test("automatic attempts wait 15 minutes")
-    func automatic() {
-        #expect(!ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: now.addingTimeInterval(-60), now: now, userInitiated: false))
-        #expect(!ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: now.addingTimeInterval(-899), now: now, userInitiated: false))
-        #expect(ClaudeCLIRefreshPolicy.shouldAttempt(lastAttempt: now.addingTimeInterval(-900), now: now, userInitiated: false))
+@Suite("Refresh triggers")
+struct RefreshTriggerTests {
+    @Test("only the Refresh button and re-enabling may run the CLI; launch may prompt but not run it")
+    func permissions() {
+        #expect(!RefreshTrigger.background.allowInteraction)
+        #expect(!RefreshTrigger.background.allowCLIRefresh)
+        #expect(RefreshTrigger.launch.allowInteraction)
+        #expect(!RefreshTrigger.launch.allowCLIRefresh)
+        #expect(RefreshTrigger.userAction.allowInteraction)
+        #expect(RefreshTrigger.userAction.allowCLIRefresh)
     }
 }

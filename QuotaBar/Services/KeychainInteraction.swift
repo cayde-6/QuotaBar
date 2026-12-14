@@ -2,7 +2,7 @@ import Security
 
 /// Globally enables or disables whether ANY Keychain access in this process may show a
 /// system authentication prompt. QuotaBar defaults this to `false` at launch (see
-/// `QuotaBarMain.main()`) and `ClaudeQuotaProvider.fetch(allowInteraction:)` is the only
+/// `QuotaBarMain.main()`) and `ClaudeQuotaProvider.fetch(trigger:)` is the only
 /// place that ever flips it on, and only for as long as one specific call needs it.
 ///
 /// `SecKeychainSetUserInteractionAllowed` is deprecated because it's part of the legacy

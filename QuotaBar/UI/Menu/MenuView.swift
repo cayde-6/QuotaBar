@@ -109,11 +109,11 @@ struct MenuView: View {
 
             // Not disabled while refreshing: refresh() is idempotent (it skips any
             // provider that already has a request in flight), and one provider being
-            // stuck should never block a manual retry of the other. userInitiated: true
-            // because this is a deliberate click — the one other case allowed to prompt
-            // for Keychain access if Claude's credential item needs it.
+            // stuck should never block a manual retry of the other. `.userAction` because
+            // this is a deliberate click — allowed to prompt for Keychain access and to run
+            // the Claude Code CLI if Claude's token has expired.
             Button(store.isRefreshing ? "Refreshing…" : "Refresh") {
-                store.refresh(userInitiated: true)
+                store.refresh(trigger: .userAction)
             }
             .glassButton()
             .disabled(store.enabledProviders.isEmpty)

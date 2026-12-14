@@ -27,6 +27,11 @@ final class ProviderRefresher {
     // what stops timed-out calls from queuing up against a still-blocked provider.
     private var inFlight = false
     private var abandoned = false
+    /// Trigger of the call that is in flight (or abandoned).
+    private var currentTrigger: RefreshTrigger = .background
+    /// A Refresh click arrived while a weaker (launch/background) call was still running or
+    /// abandoned; it is replayed once that call reports in, so the click is never lost.
+    private var pendingUserAction = false
 
     var onEvent: ((ProviderRefreshEvent) -> Void)?
 
@@ -37,8 +42,12 @@ final class ProviderRefresher {
 
     var isRefreshing: Bool { inFlight }
 
-    func refresh(userInitiated: Bool) {
-        guard !inFlight, !abandoned else { return }
+    func refresh(trigger: RefreshTrigger) {
+        guard !inFlight, !abandoned else {
+            if trigger == .userAction, currentTrigger != .userAction { pendingUserAction = true }
+            return
+        }
+        currentTrigger = trigger
         inFlight = true
         onEvent?(.started)
 
@@ -51,7 +60,7 @@ final class ProviderRefresher {
         Task { [weak self] in
             let outcome: Result<ProviderQuota, QuotaError>
             do {
-                outcome = .success(try await provider.fetch(allowInteraction: userInitiated))
+                outcome = .success(try await provider.fetch(trigger: trigger))
             } catch let error as QuotaError {
                 outcome = .failure(error)
             } catch {
@@ -67,6 +76,10 @@ final class ProviderRefresher {
                 self.inFlight = false
             }
             self.onEvent?(.finished(outcome))
+            if self.pendingUserAction {
+                self.pendingUserAction = false
+                self.refresh(trigger: .userAction)
+            }
         }
 
         // The store-side timeout. It stops the STORE from waiting — it cannot cancel
