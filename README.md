@@ -34,13 +34,6 @@ in, never refreshes a token, never writes a credential anywhere.
 **[Download the latest `.dmg`](https://github.com/cayde-6/QuotaBar/releases/latest)**, mount it,
 and drag `QuotaBar.app` onto the `Applications` alias next to it.
 
-Or with Homebrew, using this repository as a tap:
-
-```sh
-brew tap cayde-6/quotabar https://github.com/cayde-6/QuotaBar
-brew install --cask quotabar
-```
-
 Once installed, QuotaBar updates itself: it checks for a new release in the
 background and offers to install it (Settings → `Check for Updates…` does it
 on demand). Updates are verified with an EdDSA signature before they're
@@ -235,7 +228,7 @@ it.
 
 Releases run from **Actions → Release → Run workflow**. The workflow builds, tests,
 packages the DMG, signs it for Sparkle and publishes `appcast.xml`, the versioned
-DMG and a fixed-name `QuotaBar.dmg` (for the Homebrew cask) to a new GitHub release.
+DMG and a copy named `QuotaBar.dmg` at a stable download URL on GitHub Releases.
 
 The public half of the signing key is already in `SUPublicEDKey`; the private half
 lives in the `SPARKLE_PRIVATE_KEY` repository secret. To keep a local copy, import the

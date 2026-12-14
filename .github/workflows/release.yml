@@ -140,7 +140,7 @@ jobs:
           </rss>
           XML
 
-          # A fixed-name copy for the Homebrew cask, which always installs the latest release.
+          # Keep the stable /releases/latest/download/QuotaBar.dmg URL working.
           cp "$dmg" "$products/QuotaBar.dmg"
 
       - name: Create GitHub release
