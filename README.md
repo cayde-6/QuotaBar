@@ -27,7 +27,9 @@ small floating widget you park against a screen edge — see
 [Where the readout lives](#where-the-readout-lives).
 
 It reads the credentials the two CLIs already store on your Mac. It never logs
-in, never refreshes a token, never writes a credential anywhere.
+in, never touches a refresh token, never writes a credential anywhere. If
+Claude's access token has expired, QuotaBar only asks the Claude Code CLI to
+refresh its own (details at the bottom of this page).
 
 ## Install
 
@@ -162,8 +164,7 @@ A provider is hidden only when it has never returned valid data **and** the
 reason is unambiguous:
 
 - the `codex` CLI isn't installed (the login shell exits 127), or
-- Claude Code has no credentials in `~/.claude/.credentials.json` nor in the
-  Keychain.
+- Claude Code has no credentials in the Keychain.
 
 Anything that might be temporary keeps the provider visible with its `!` — a
 locked Keychain, an expired token, a network failure, a timeout, or `codex`
@@ -201,6 +202,10 @@ Everything else (the timer, waking from sleep) fails quietly instead, showing
 popover. One click restores it. Without this rule the app would stack up system
 dialogs overnight.
 
+The prompt appears only when the item has actually changed since the last
+successful read; unchanged items are answered from memory. Background refreshes
+never show it.
+
 </details>
 
 <details>
@@ -216,10 +221,16 @@ needs to:
   sandbox blocks.
 
 In exchange, QuotaBar is deliberately read-only: it never writes credentials
-anywhere, never logs tokens or credential file contents, and never performs a
-login or token-refresh flow of its own. If Claude's access token has expired,
-QuotaBar reports that and waits — only Claude Code itself is allowed to refresh
-it.
+anywhere, never logs tokens or credential contents, never touches the refresh
+token and never performs a login flow of its own.
+
+If Claude's access token has expired (or the Keychain item is old enough that it
+probably has), QuotaBar asks the Claude Code CLI to refresh it by running
+`claude mcp list` through a login shell — at most once per 15 minutes for
+automatic refreshes, once per minute for a manual `Refresh`. That command sends
+no model request and uses none of your limit, but it briefly starts any MCP
+servers you have configured. The CLI then refreshes and stores its own token;
+QuotaBar re-reads it afterwards.
 
 </details>
 

@@ -7,8 +7,8 @@ final class ProviderRefresher {
     private let provider: any QuotaProviding
 
     /// How long the STORE waits for a provider before giving up — not a timeout on the
-    /// operation itself. Codex's own 25s timeout and Claude's 20s network timeout are
-    /// both comfortably inside this, so in practice this only ever fires while a
+    /// operation itself. Codex's own 25s timeout and Claude's 20s CLI token refresh plus
+    /// 20s network timeout are both inside the values QuotaStore passes, so in practice this only ever fires while a
     /// provider is stuck somewhere neither of them bounds — namely
     /// ClaudeQuotaProvider's synchronous Keychain read blocked on a system dialog,
     /// which can stay open indefinitely. The call itself is not cancelled by this and

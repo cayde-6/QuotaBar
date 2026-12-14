@@ -84,7 +84,9 @@ final class QuotaStore {
     let updater = AppUpdater()
 
     private let codexRefresher = ProviderRefresher(provider: CodexQuotaProvider())
-    private let claudeRefresher = ProviderRefresher(provider: ClaudeQuotaProvider())
+    // Longer than the default: an expired token may first wait up to 20s for `claude mcp list`
+    // (ClaudeCLITokenRefresher) before the 20s usage request.
+    private let claudeRefresher = ProviderRefresher(provider: ClaudeQuotaProvider(), timeout: 60)
     private let refreshScheduler = RefreshScheduler()
 
     init() {

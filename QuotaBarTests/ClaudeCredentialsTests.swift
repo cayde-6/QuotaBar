@@ -34,3 +34,38 @@ struct ClaudeCredentialsTests {
         #expect(ClaudeCredentialsStore.parseCredentials(Data("not json".utf8)) == .failure(.malformedResponse))
     }
 }
+
+struct ClaudeKeychainCacheTests {
+    private let date = Date(timeIntervalSince1970: 1_800_000_000)
+    private let credentials = ClaudeCredentials(accessToken: "t", expiresAtMillis: 1)
+
+    @Test func hitsOnSameDate() {
+        var cache = ClaudeKeychainCache()
+        cache.store(account: "a", modificationDate: date, outcome: .credentials(credentials))
+        #expect(cache.lookup(account: "a", modificationDate: date)?.outcome == .credentials(credentials))
+    }
+
+    @Test func missesOnDifferentDateOrAccount() {
+        var cache = ClaudeKeychainCache()
+        cache.store(account: "a", modificationDate: date, outcome: .signInNeeded)
+        #expect(cache.lookup(account: "a", modificationDate: date.addingTimeInterval(1)) == nil)
+        #expect(cache.lookup(account: "b", modificationDate: date) == nil)
+    }
+
+    @Test func nilDateAlwaysMisses() {
+        var cache = ClaudeKeychainCache()
+        cache.store(account: "a", modificationDate: nil, outcome: .signInNeeded)
+        #expect(cache.lookup(account: "a", modificationDate: nil) == nil)
+        cache.store(account: "a", modificationDate: date, outcome: .signInNeeded)
+        #expect(cache.lookup(account: "a", modificationDate: nil) == nil)
+    }
+
+    @Test func storeOverwrites() {
+        var cache = ClaudeKeychainCache()
+        cache.store(account: "a", modificationDate: date, outcome: .signInNeeded)
+        let newer = date.addingTimeInterval(60)
+        cache.store(account: "a", modificationDate: newer, outcome: .credentials(credentials))
+        #expect(cache.lookup(account: "a", modificationDate: date) == nil)
+        #expect(cache.lookup(account: "a", modificationDate: newer)?.outcome == .credentials(credentials))
+    }
+}
